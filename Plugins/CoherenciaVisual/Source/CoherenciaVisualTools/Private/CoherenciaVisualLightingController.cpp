@@ -218,6 +218,33 @@ bool FCoherenciaVisualLightingController::CanApply(const UWorld* World) const
 	return bAny;
 }
 
+bool FCoherenciaVisualLightingController::HasIncluded() const
+{
+	return IsIncluded(ECoherenciaLight::Main) || IsIncluded(ECoherenciaLight::Ambient);
+}
+
+bool FCoherenciaVisualLightingController::ValidateApply(const FCoherenciaVisualProfile& Profile, const UWorld* World, FText& OutError) const
+{
+	if (!CanApply(World))
+	{
+		OutError = LOCTEXT("CannotApply", "Revisa las luces marcadas. Hay una vinculación sin acceso de edición o no se marcó ninguna luz.");
+		return false;
+	}
+	for (const ECoherenciaLight Role : Roles)
+	{
+		if (IsIncluded(Role))
+		{
+			const float Intensity = Propose(Role, *Resolve(Role, World), Profile).Intensity;
+			if (!FMath::IsFinite(Intensity) || Intensity < 0.0f)
+			{
+				OutError = LOCTEXT("BadIntensity", "La intensidad propuesta está fuera del rango admitido.");
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool FCoherenciaVisualLightingController::CanRestore(const UWorld* World) const
 {
 	for (const ECoherenciaLight Role : Roles)
@@ -251,11 +278,12 @@ bool FCoherenciaVisualLightingController::RestoreOverwritesEdits(const UWorld* W
 	return false;
 }
 
-FText FCoherenciaVisualLightingController::Apply(const FCoherenciaVisualProfile& Profile, const UWorld* World)
+FText FCoherenciaVisualLightingController::Apply(const FCoherenciaVisualProfile& Profile, const UWorld* World, bool bOwnTransaction)
 {
-	if (!CanApply(World))
+	FText Error;
+	if (!ValidateApply(Profile, World, Error))
 	{
-		return LOCTEXT("CannotApply", "Marca una luz vinculada y disponible para edición. No se realizaron cambios.");
+		return Error;
 	}
 
 	TArray<FCoherenciaLightChange, TInlineAllocator<2>> Changes;
@@ -266,10 +294,6 @@ FText FCoherenciaVisualLightingController::Apply(const FCoherenciaVisualProfile&
 			ULightComponentBase* Component = Resolve(Role, World);
 			const FCoherenciaLightValues Before = Read(*Component);
 			const FCoherenciaLightValues After = Propose(Role, *Component, Profile);
-			if (!FMath::IsFinite(After.Intensity) || After.Intensity < 0.0f)
-			{
-				return LOCTEXT("BadIntensity", "La intensidad propuesta está fuera del rango admitido. No se realizaron cambios.");
-			}
 			if (!(Before == After))
 			{
 				Changes.Add({Component, Before, After});
@@ -281,7 +305,7 @@ FText FCoherenciaVisualLightingController::Apply(const FCoherenciaVisualProfile&
 	{
 		return LOCTEXT("NoChanges", "No se realizaron cambios.");
 	}
-	const FScopedTransaction Transaction(LOCTEXT("ApplyTransaction", "Aplicar perfil de Coherencia Visual a iluminación"));
+	const FScopedTransaction Transaction(LOCTEXT("ApplyTransaction", "Aplicar perfil de Coherencia Visual a iluminación"), bOwnTransaction);
 	for (const FCoherenciaLightChange& Change : Changes)
 	{
 		FSnapshot* Snapshot = Snapshots.Find(Change.Component);

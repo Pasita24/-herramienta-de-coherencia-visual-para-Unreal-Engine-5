@@ -7,6 +7,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "SCoherenciaVisualPanel.h"
 #include "CoherenciaVisualLightingController.h"
+#include "CoherenciaVisualNiagaraController.h"
 #include "ToolMenus.h"
 
 static const FName CoherenciaVisualToolsTabName("CoherenciaVisualTools");
@@ -16,6 +17,7 @@ static const FName CoherenciaVisualToolsTabName("CoherenciaVisualTools");
 void FCoherenciaVisualToolsModule::StartupModule()
 {
 	Lighting = MakeShared<FCoherenciaVisualLightingController>();
+	Niagara = MakeShared<FCoherenciaVisualNiagaraController>();
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 	
 	FCoherenciaVisualToolsStyle::Initialize();
@@ -52,6 +54,7 @@ void FCoherenciaVisualToolsModule::ShutdownModule()
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(CoherenciaVisualToolsTabName);
 	Lighting.Reset();
+	Niagara.Reset();
 }
 
 TSharedRef<SDockTab> FCoherenciaVisualToolsModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -59,7 +62,7 @@ TSharedRef<SDockTab> FCoherenciaVisualToolsModule::OnSpawnPluginTab(const FSpawn
 	return SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		[
-			SNew(SCoherenciaVisualPanel).LightingController(Lighting)
+			SNew(SCoherenciaVisualPanel).LightingController(Lighting).NiagaraController(Niagara)
 		];
 }
 

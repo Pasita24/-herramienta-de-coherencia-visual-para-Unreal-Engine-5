@@ -7,6 +7,7 @@
 class FToolBarBuilder;
 class FMenuBuilder;
 class FCoherenciaVisualLightingController;
+class FCoherenciaVisualNiagaraController;
 
 class FCoherenciaVisualToolsModule : public IModuleInterface
 {
@@ -28,4 +29,5 @@ private:
 private:
 	TSharedPtr<class FUICommandList> PluginCommands;
 	TSharedPtr<FCoherenciaVisualLightingController> Lighting;
+	TSharedPtr<FCoherenciaVisualNiagaraController> Niagara;
 };

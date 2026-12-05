@@ -45,9 +45,11 @@ public:
 	FCoherenciaLightPreview Describe(ECoherenciaLight Role, const FCoherenciaVisualProfile& Profile, const UWorld* World) const;
 
 	bool CanApply(const UWorld* World) const;
+	bool HasIncluded() const;
+	bool ValidateApply(const FCoherenciaVisualProfile& Profile, const UWorld* World, FText& OutError) const;
 	bool CanRestore(const UWorld* World) const;
 	bool RestoreOverwritesEdits(const UWorld* World) const;
-	FText Apply(const FCoherenciaVisualProfile& Profile, const UWorld* World);
+	FText Apply(const FCoherenciaVisualProfile& Profile, const UWorld* World, bool bOwnTransaction = true);
 	FText Restore(const UWorld* World, bool bAllowOverwrite);
 
 private:

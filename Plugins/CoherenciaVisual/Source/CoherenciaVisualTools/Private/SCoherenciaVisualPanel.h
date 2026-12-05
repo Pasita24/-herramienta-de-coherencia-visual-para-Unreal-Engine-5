@@ -4,11 +4,14 @@
 #include "CoherenciaVisualImageAnalyzer.h"
 #include "Styling/SlateBrush.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/SCompoundWidget.h"
 
 enum class ECheckBoxState : uint8;
 enum class ECoherenciaLight : uint8;
 class FCoherenciaVisualLightingController;
+class FCoherenciaVisualNiagaraController;
+class UNiagaraComponent;
 class SBox;
 class UTexture2D;
 
@@ -17,6 +20,7 @@ class SCoherenciaVisualPanel final : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SCoherenciaVisualPanel) {}
 		SLATE_ARGUMENT(TSharedPtr<FCoherenciaVisualLightingController>, LightingController)
+		SLATE_ARGUMENT(TSharedPtr<FCoherenciaVisualNiagaraController>, NiagaraController)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -33,6 +37,9 @@ private:
 	TSharedRef<SWidget> BuildAnalysis();
 	TSharedRef<SWidget> BuildProfile();
 	TSharedRef<SWidget> BuildSceneActions();
+	TSharedRef<SWidget> BuildEffects();
+	TSharedRef<SWidget> BuildEffectMenu();
+	void RefreshEffects();
 	TSharedRef<SWidget> BuildLightBinding(ECoherenciaLight Role, const FText& Title, const FText& ComponentType, const FText& IncludeLabel);
 	TSharedRef<SWidget> BuildStatus();
 
@@ -53,6 +60,11 @@ private:
 	FReply UnbindLight(ECoherenciaLight Role);
 	FReply ApplyLighting();
 	FReply RestoreLighting();
+	FReply BindEffect(TWeakObjectPtr<UNiagaraComponent> Component);
+	FReply UnbindEffect(TWeakObjectPtr<UNiagaraComponent> Component);
+	FReply ApplyVfx();
+	FReply RestoreVfx();
+	FReply ApplyScene();
 	void RefreshPreview();
 	void RefreshAnalysis();
 	void MarkUpdated();
@@ -61,7 +73,10 @@ private:
 	FText Status;
 	FText ReferenceError;
 	FText LightingStatus;
+	FText EffectStatus;
+	FText SceneStatus;
 	TSharedPtr<FCoherenciaVisualLightingController> Lighting;
+	TSharedPtr<FCoherenciaVisualNiagaraController> Niagara;
 	FImage ReferenceImage;
 	FString ReferenceName;
 	FCoherenciaVisualAnalysis Analysis;
@@ -72,4 +87,5 @@ private:
 	FSlateBrush PreviewBrush;
 	TSharedPtr<SBox> PreviewContent;
 	TSharedPtr<SBox> AnalysisContent;
+	TSharedPtr<SBox> EffectsContent;
 };

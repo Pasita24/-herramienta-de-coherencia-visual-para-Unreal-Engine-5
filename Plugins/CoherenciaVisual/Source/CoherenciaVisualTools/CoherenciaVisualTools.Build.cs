@@ -47,6 +47,7 @@ public class CoherenciaVisualTools : ModuleRules
 				"DesktopPlatform",
 				"ImageCore",
 				"ImageWrapper",
+				"Niagara",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

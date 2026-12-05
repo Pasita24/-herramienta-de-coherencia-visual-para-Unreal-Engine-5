@@ -2,6 +2,11 @@
 
 #include "CoherenciaVisualImageLoader.h"
 #include "CoherenciaVisualLightingController.h"
+#include "CoherenciaVisualNiagaraController.h"
+#include "CoherenciaVisualSceneApplication.h"
+#include "GameFramework/Actor.h"
+#include "NiagaraComponent.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "Misc/MessageDialog.h"
@@ -57,6 +62,7 @@ namespace
 void SCoherenciaVisualPanel::Construct(const FArguments& InArgs)
 {
 	Lighting = InArgs._LightingController.IsValid() ? InArgs._LightingController : MakeShared<FCoherenciaVisualLightingController>();
+	Niagara = InArgs._NiagaraController.IsValid() ? InArgs._NiagaraController : MakeShared<FCoherenciaVisualNiagaraController>();
 	Status = LOCTEXT("Ready", "Perfil temporal listo para editar.");
 
 	ChildSlot
@@ -85,7 +91,7 @@ TSharedRef<SWidget> SCoherenciaVisualPanel::BuildHeader()
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(STextBlock).Text(LOCTEXT("Phase", "Prototipo inicial | Fase 3")).AutoWrapText(true)
+			SNew(STextBlock).Text(LOCTEXT("Phase", "Prototipo inicial | Fase 4")).AutoWrapText(true)
 		];
 }
 
@@ -423,10 +429,24 @@ TSharedRef<SWidget> SCoherenciaVisualPanel::BuildSceneActions()
 			SNew(STextBlock).Text_Lambda([this] { return LightingStatus; }).AutoWrapText(true)
 				.Visibility_Lambda([this] { return LightingStatus.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 12)
 		[
-			SNew(SButton).Text(LOCTEXT("ApplyVfx", "Aplicar a VFX")).IsEnabled(false)
-				.ToolTipText(LOCTEXT("VfxUnavailable", "La aplicación a VFX estará disponible en una próxima fase."))
+			BuildEffects()
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 6)
+		[
+			SNew(SButton).Text(LOCTEXT("ApplyScene", "Aplicar perfil a la escena"))
+				.IsEnabled_Lambda([this]
+				{
+					return FCoherenciaVisualLightingController::GetEditableWorld() && (Lighting->HasIncluded() || Niagara->HasIncluded());
+				})
+				.ToolTipText(LOCTEXT("ApplySceneHelp", "Actualiza las luces y los efectos marcados. Si un objetivo marcado es incompatible, la operación se detiene."))
+				.OnClicked(this, &SCoherenciaVisualPanel::ApplyScene)
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock).Text_Lambda([this] { return SceneStatus; }).AutoWrapText(true)
+				.Visibility_Lambda([this] { return SceneStatus.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		]);
 }
 
@@ -521,6 +541,210 @@ FReply SCoherenciaVisualPanel::RestoreLighting()
 	return FReply::Handled();
 }
 
+TSharedRef<SWidget> SCoherenciaVisualPanel::BuildEffects()
+{
+	const TSharedRef<SWidget> Content = Section(LOCTEXT("EffectsHeading", "Efectos visuales de la escena"),
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+		[
+			SNew(STextBlock).Text(LOCTEXT("EffectsHelp", "Selecciona un actor en el World Outliner, elige su componente Niagara y marca los efectos que quieres actualizar."))
+				.AutoWrapText(true)
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)
+		[
+			SNew(SComboButton)
+				.IsEnabled_Lambda([] { return FCoherenciaVisualLightingController::GetEditableWorld() != nullptr; })
+				.OnGetMenuContent(this, &SCoherenciaVisualPanel::BuildEffectMenu)
+				.ButtonContent()
+				[
+					SNew(STextBlock).Text(LOCTEXT("BindEffect", "Vincular efecto seleccionado"))
+				]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+		[
+			SAssignNew(EffectsContent, SBox)
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 6)
+		[
+			SNew(SButton).Text(LOCTEXT("ApplyVfx", "Aplicar perfil a VFX"))
+				.IsEnabled_Lambda([this] { return Niagara->HasIncluded() && FCoherenciaVisualLightingController::GetEditableWorld(); })
+				.OnClicked(this, &SCoherenciaVisualPanel::ApplyVfx)
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 6)
+		[
+			SNew(SButton).Text(LOCTEXT("RestoreVfx", "Restaurar VFX"))
+				.IsEnabled_Lambda([this] { return Niagara->CanRestore(FCoherenciaVisualLightingController::GetEditableWorld()); })
+				.ToolTipText(LOCTEXT("RestoreVfxHelp", "Restaura los parámetros de los efectos vinculados, incluidos los efectos desmarcados."))
+				.OnClicked(this, &SCoherenciaVisualPanel::RestoreVfx)
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock).Text_Lambda([this] { return EffectStatus; }).AutoWrapText(true)
+				.Visibility_Lambda([this] { return EffectStatus.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		]);
+	RefreshEffects();
+	return Content;
+}
+
+TSharedRef<SWidget> SCoherenciaVisualPanel::BuildEffectMenu()
+{
+	UWorld* World = FCoherenciaVisualLightingController::GetEditableWorld();
+	TArray<AActor*> Selected;
+	TArray<UNiagaraComponent*> Components;
+	if (World && GEditor->GetSelectedActors())
+	{
+		GEditor->GetSelectedActors()->GetSelectedObjects(Selected);
+		if (Selected.Num() == 1 && IsValid(Selected[0]) && Selected[0]->GetWorld() == World)
+		{
+			Selected[0]->GetComponents(Components);
+		}
+	}
+	if (Components.IsEmpty())
+	{
+		return SNew(SBorder).Padding(8)
+		[
+			SNew(STextBlock).Text(LOCTEXT("SelectEffectActor", "Selecciona un solo actor con un componente Niagara."))
+		];
+	}
+
+	const TSharedRef<SVerticalBox> Choices = SNew(SVerticalBox);
+	for (UNiagaraComponent* Component : Components)
+	{
+		const FText Compatibility = FCoherenciaVisualNiagaraController::GetCompatibility(Component, World);
+		Choices->AddSlot().AutoHeight().Padding(2)
+		[
+			SNew(SButton)
+				.Text(FText::FromString(Component->GetName()))
+				.ToolTipText(Compatibility.IsEmpty() ? LOCTEXT("ChooseComponent", "Vincular este componente Niagara.") : Compatibility)
+				.OnClicked(this, &SCoherenciaVisualPanel::BindEffect, TWeakObjectPtr<UNiagaraComponent>(Component))
+		];
+	}
+	return SNew(SBox).MaxDesiredHeight(240)
+	[
+		SNew(SScrollBox)
+		+ SScrollBox::Slot()[Choices]
+	];
+}
+
+void SCoherenciaVisualPanel::RefreshEffects()
+{
+	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	if (Niagara->GetBindings().IsEmpty())
+	{
+		Rows->AddSlot().AutoHeight()
+		[
+			SNew(STextBlock).Text(LOCTEXT("NoEffects", "No hay efectos Niagara vinculados."))
+		];
+	}
+	for (const auto& Entry : Niagara->GetBindings())
+	{
+		const auto Component = Entry.Component;
+		Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SNew(STextBlock).Text(Entry.Name).AutoWrapText(true).Font(FStyleFonts::Get().NormalBold)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this, Component]
+				{
+					return Niagara->Describe(Component, Profile, FCoherenciaVisualLightingController::GetEditableWorld());
+				})
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([this, Component] { return Niagara->IsIncluded(Component) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this, Component](ECheckBoxState State) { Niagara->SetIncluded(Component, State == ECheckBoxState::Checked); })
+				[
+					SNew(STextBlock).Text(LOCTEXT("IncludeEffect", "Aplicar a este efecto"))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)
+			[
+				SNew(SButton).Text(LOCTEXT("UnbindEffect", "Desvincular efecto"))
+					.OnClicked(this, &SCoherenciaVisualPanel::UnbindEffect, Component)
+			]
+		];
+	}
+	EffectsContent->SetContent(Rows);
+}
+
+FReply SCoherenciaVisualPanel::BindEffect(TWeakObjectPtr<UNiagaraComponent> Component)
+{
+	FSlateApplication::Get().DismissAllMenus();
+	EffectStatus = Status = Niagara->Bind(Component.Get(), FCoherenciaVisualLightingController::GetEditableWorld());
+	RefreshEffects();
+	return FReply::Handled();
+}
+
+FReply SCoherenciaVisualPanel::UnbindEffect(TWeakObjectPtr<UNiagaraComponent> Component)
+{
+	EffectStatus = Status = Niagara->Unbind(Component);
+	RefreshEffects();
+	return FReply::Handled();
+}
+
+FReply SCoherenciaVisualPanel::ApplyVfx()
+{
+	EffectStatus = Status = Niagara->Apply(Profile, FCoherenciaVisualLightingController::GetEditableWorld()).Message;
+	return FReply::Handled();
+}
+
+FReply SCoherenciaVisualPanel::RestoreVfx()
+{
+	const bool bNeedsConfirmation = Niagara->RestoreOverwritesEdits(FCoherenciaVisualLightingController::GetEditableWorld());
+	if (bNeedsConfirmation && FMessageDialog::Open(EAppMsgType::YesNo,
+		LOCTEXT("ConfirmVfxRestore", "Hay parámetros Niagara editados después de la aplicación. Restaurar reemplazará esas ediciones. ¿Continuar?")) != EAppReturnType::Yes)
+	{
+		EffectStatus = Status = LOCTEXT("VfxRestoreCancelled", "Restauración de VFX cancelada.");
+		return FReply::Handled();
+	}
+	EffectStatus = Status = Niagara->Restore(FCoherenciaVisualLightingController::GetEditableWorld(), bNeedsConfirmation).Message;
+	return FReply::Handled();
+}
+
+FReply SCoherenciaVisualPanel::ApplyScene()
+{
+	UWorld* World = FCoherenciaVisualLightingController::GetEditableWorld();
+	FText Error;
+	if ((Lighting->HasIncluded() && !Lighting->ValidateApply(Profile, World, Error))
+		|| (Niagara->HasIncluded() && !Niagara->ValidateApply(Profile, World, Error)))
+	{
+		SceneStatus = Status = FText::Format(LOCTEXT("InvalidSceneSelection", "No se realizaron cambios. {0}"), Error);
+		return FReply::Handled();
+	}
+
+	TArray<FText> Targets;
+	for (const ECoherenciaLight Role : {ECoherenciaLight::Main, ECoherenciaLight::Ambient})
+	{
+		if (Lighting->IsIncluded(Role))
+		{
+			Targets.Add(Lighting->Describe(Role, Profile, World).Name);
+		}
+	}
+	for (const auto& Effect : Niagara->GetBindings())
+	{
+		if (Effect.bIncluded)
+		{
+			Targets.Add(Effect.Name);
+		}
+	}
+	if (!Targets.IsEmpty() && FMessageDialog::Open(EAppMsgType::YesNo,
+		FText::Format(LOCTEXT("ConfirmSceneTargets", "Se aplicará el perfil a estos objetivos:\n\n{0}\n\n¿Continuar?"),
+			FText::Join(FText::FromString(TEXT("\n")), Targets))) == EAppReturnType::Yes)
+	{
+		SceneStatus = Status = CoherenciaVisualScene::Apply(Profile, FCoherenciaVisualLightingController::GetEditableWorld(), *Lighting, *Niagara);
+	}
+	else
+	{
+		SceneStatus = Status = LOCTEXT("SceneCancelled", "No se realizaron cambios.");
+	}
+	return FReply::Handled();
+}
+
 TSharedRef<SWidget> SCoherenciaVisualPanel::BuildStatus()
 {
 	return Section(LOCTEXT("StatusHeading", "Estado del sistema"),
@@ -532,7 +756,7 @@ TSharedRef<SWidget> SCoherenciaVisualPanel::BuildStatus()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(STextBlock)
-				.Text(LOCTEXT("StatusDetails", "Fase 3. El perfil y la imagen se reinician al cerrar la pestaña. Las vinculaciones y los valores originales de las luces se conservan hasta cerrar el editor."))
+				.Text(LOCTEXT("StatusDetails", "Fase 4. El perfil y la imagen se reinician al cerrar la pestaña. Las vinculaciones y los valores originales se conservan hasta cerrar el editor."))
 				.AutoWrapText(true)
 		]);
 }

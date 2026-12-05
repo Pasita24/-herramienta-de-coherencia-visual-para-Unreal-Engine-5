@@ -6,6 +6,9 @@
   "Category": "Editor",
   "EnabledByDefault": true,
   "CanContainContent": false,
+  "Plugins": [
+    { "Name": "Niagara", "Enabled": true }
+  ],
   "Modules": [
     {
       "Name": "CoherenciaVisualTools",
