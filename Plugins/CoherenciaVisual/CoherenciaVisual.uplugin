@@ -1,0 +1,16 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "CoherenciaVisual",
+  "Category": "Editor",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [
+    {
+      "Name": "CoherenciaVisualTools",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
